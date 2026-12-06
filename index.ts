@@ -393,7 +393,9 @@ export function createBackendExtension(pi:ExtensionAPI, hub=new Hub(), overrides
     return;
    }
    // Hub targets: remote start/stop/status through the engine-hub service.
-   const hubTarget=hub.enabled&&target ? hub.findByAlias(target) : undefined;
+   // With no explicit target, the current model decides: a hub model means its backend.
+   const curModel=ctx.model;
+   const hubTarget=hub.enabled ? (target ? hub.findByAlias(target) : (isHubProvider(curModel?.provider) ? hub.backendFor(curModel) : undefined)) : undefined;
    if(hubTarget){
     if(action==='status'){tell(ctx,`${hubTarget.live?.up ? 'UP' : 'NOT READY'} :${hubTarget.port} hub/${hubTarget.alias} (${hubModelId(hubTarget)}, ctx ${hubTarget.model.contextWindow})`);return;}
     if(action==='stop'){await hub.stop(hubTarget,ctx);void updateLights(ctx);return;}
