@@ -2,7 +2,7 @@
 // The hub is a small service on the GPU host that catalogs the deployed
 // inference backends (any framework), reports which are live, and can start/
 // stop/switch them. Both machines load this same plugin; it points at the hub
-// via env PI_ENGINE_HUB or hub.json next to it (default http://127.0.0.1:8097).
+// via env GPU_ENGINE_HUB or hub.json next to it (default http://127.0.0.1:8097).
 // Handshake = GET /backends; only then do the hub's models/context appear.
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -29,8 +29,8 @@ export type HubBackend = {
 };
 
 export function hubConfig(): { url: string; token: string } | undefined {
-  const url = process.env.PI_ENGINE_HUB;
-  const token = process.env.PI_ENGINE_HUB_TOKEN ?? "";
+  const url = process.env.GPU_ENGINE_HUB;
+  const token = process.env.GPU_ENGINE_HUB_TOKEN ?? "";
   if (url) return { url: url.replace(/\/$/, ""), token };
   try {
     const dir = dirname(fileURLToPath(import.meta.url));
