@@ -30,7 +30,16 @@
   },
   "files": [
     "index.ts",
+    "hub.ts",
+    "footer.ts",
+    "footer-layout.ts",
+    "footer-config.ts",
+    "footer-owners.ts",
+    "footer-reorder.ts",
     "lane-lock.ts",
+    "gateway.ts",
+    "magpie.ts",
+    "magpie-route.ts",
     "backends.example.json",
     "README.md",
     "LICENSE"

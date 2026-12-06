@@ -2,3 +2,5 @@ backends.json
 backend-logs/
 node_modules/
 *.log
+hub.json
+*.bak-*

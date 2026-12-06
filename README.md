@@ -28,6 +28,23 @@ profiles, stops them, and paints a readiness light into the footer.
   uses it to show the full `uptime:` label, fall back to `up:`, then `2h`, or the
   light alone as space allows. Without that footer the full form is shown.
 
+## Magpie integration
+
+Magpie is managed here with a single `backend` status/uptime slot. The separate
+`pi-magpie-gateway` extension is no longer needed. `/magpie` still reports health,
+quota and routing history; `/magpie route [session-id]` shows actual attempts.
+`/magpie start|stop|restart` delegates to the same backend operations as
+`/backend start|stop|restart magpie`.
+
+A gateway spec uses `key: "magpie/*"`, `executable`, `start: ["serve"]`, a port,
+and `defaultModel: "group/deepseek-combo"`. The wildcard matches every selected
+Magpie model/group without changing it. Explicit start from a different provider
+selects `defaultModel`. Readiness requires a non-empty `/v1/models` catalog;
+uptime comes from the listener process's actual start time. Gateway operations
+do not depend on Docker. Pi reload retains ownership of launched gateways.
+A gateway started outside this extension is reused and observed, but stop/restart
+does not terminate it: use its original app/process to stop it.
+
 ## Configuration
 
 Backends are declared in `backends.json` (not committed). Copy
