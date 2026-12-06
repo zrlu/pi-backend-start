@@ -120,10 +120,10 @@ export class Hub {
     for (const b of this.backends) this.register(pi, b);
   }
 
-  // Remote start/switch: ask the hub to bring this backend up, watch it, and
-  // report the process (status line + notifications). One switch at a time,
-  // shared by every caller. Resolves with the ready backend or undefined.
-  ensureReady(pi: ExtensionAPI, b: HubBackend, ctx: ExtensionContext): Promise<HubBackend | undefined> {
+  // Remote start/switch: ask the hub to bring this backend up. With `release`,
+  // a local GPU backend of ours is stopped first so the remote engine gets VRAM.
+  // Reports the process (status line + notifications). One switch at a time.
+  ensureReady(pi: ExtensionAPI, b: HubBackend, ctx: ExtensionContext, release?: () => Promise<void>): Promise<HubBackend | undefined> {
     if (this.switchPromise) return this.switchPromise;
     if (!this.cfg) return Promise.resolve(undefined);
     const cfg = this.cfg;
@@ -132,6 +132,10 @@ export class Hub {
       const tell = (msg: string, kind: "info" | "warning" | "error" = "info") => {
         if (ctx.hasUI) ctx.ui.notify(msg, kind); else console.log(msg);
       };
+      if (release) {
+        tell(`Hub: releasing local GPU backend before remote start of ${b.alias}...`);
+        try { await release(); } catch (e) { tell(`Hub: local release failed: ${e}`, "warning"); }
+      }
       tell(`Hub: starting ${b.alias} on :${b.port} (unit ${b.unit ?? "?"}) ...`);
       if (ctx.hasUI) ctx.ui.setStatus("backend", `starting ${b.alias}`);
       try {

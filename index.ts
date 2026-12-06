@@ -159,6 +159,10 @@ async function getBackendStart(spec:Spec):Promise<number|undefined> {
 }
 export function createBackendExtension(pi:ExtensionAPI, hub=new Hub(), overrides:Partial<Hooks>={}) {
  const hooks:Hooks={ready:isReady,running:runningBackends,launch,started:getBackendStart,pollMs:5000,readyPollMs:2000,...overrides};
+ // Our own local GPU backends, eligible for automatic release when a hub
+ // backend needs the GPU. Anything the user did not launch from here (manual
+ // apps, services) is never touched.
+ const LOCAL_GPU_KEY=/^(local-xpu(?:-[^/]+)?|local-cuda|local-qwen4|local-opencode-free|local-basalt)\//;
  const pending=new Map<number,Promise<boolean>>();
  const starting=new Set<string>();
  const startTs=new Map<string,number>();
@@ -263,6 +267,33 @@ export function createBackendExtension(pi:ExtensionAPI, hub=new Hub(), overrides
   if(explicit && !await select(spec,ctx)) return false;
   return operate(spec,ctx,()=>startLocked(spec,ctx,explicit));
  }
+ // Stop a local GPU backend of ours (used when a hub backend needs the GPU).
+ async function releaseLocal(ctx:ExtensionContext):Promise<void> {
+  for(const spec of SPECS) {
+   if(!LOCAL_GPU_KEY.test(spec.key) || (spec as any).alwaysReady || (spec as any).serviceOnly) continue;
+   if(!(await hooks.ready(spec))) continue;
+   tell(ctx,`Releasing local backend ${spec.alias} :${spec.port} for the remote engine...`);
+   await operate(spec,ctx,async()=>{
+    try {
+     const {done,log}=hooks.launch(spec,true);
+     const code=await done;
+     if(code!==0) throw new Error(`Stop failed (${code}); see ${log}`);
+     return true;
+    } catch(error) {tell(ctx,`${spec.alias}: ${error instanceof Error ? error.message : error}`,'warning');return false;}
+   });
+  }
+ }
+ // Release our local GPU backends, then start the hub backend remotely.
+ async function startHub(b:HubBackend,ctx:ExtensionContext):Promise<HubBackend|undefined> {
+  const ready=await hub.ensureReady(pi,b,ctx,()=>releaseLocal(ctx));
+  if(ready){
+   const model=ctx.modelRegistry.find(hubProviderName(ready),hubModelId(ready));
+   if(model){selecting=true;try{await pi.setModel(model);}finally{selecting=false;}}
+   tell(ctx,`Selected backend: hub/${ready.alias} :${ready.port}`);
+  }
+  void updateLights(ctx);
+  return ready;
+ }
  async function updateLights(ctx:ExtensionContext) {
   if(stopped) return;
   const session=sessionRevision;
@@ -308,16 +339,17 @@ export function createBackendExtension(pi:ExtensionAPI, hub=new Hub(), overrides
   }
  }
  const auto=async(ctx:ExtensionContext)=>{
-  // Hub backend: remote lifecycle. Refresh, then start it through the hub if down.
+  // Hub backend: remote lifecycle. Refresh, then start it through the hub
+  // (releasing our local GPU backends first so the remote engine gets VRAM).
   if(isHubProvider(ctx.model?.provider)){
    await hub.refresh(ctx.signal);
    const hb=hub.backendFor(ctx.model);
-   if(hb && !hb.live?.up) await hub.ensureReady(pi,hb,ctx);
+   if(hb && !hb.live?.up) await startHub(hb,ctx);
    return;
   }
   const spec=current(ctx);
   // Only registered local backends participate; remote providers have no launcher.
-  if(!spec || (!spec.executable && !/^(local-xpu(?:-[^/]+)?|local-cuda|local-qwen4|local-opencode-free)\//.test(spec.key))) return;
+  if(!spec || !LOCAL_GPU_KEY.test(spec.key)) return;
   if ((spec as any).alwaysReady) return;
   await start(spec,ctx);
  };
@@ -360,14 +392,8 @@ export function createBackendExtension(pi:ExtensionAPI, hub=new Hub(), overrides
   void updateLights(ctx);
   const hb=hub.backendFor(event.model);
   if(hb){
-   // Selecting a hub backend that is down: start it remotely and show the process.
-   if(!hb.live?.up){
-    const ready=await hub.ensureReady(pi,hb,ctx);
-    if(ready){
-     const model=ctx.modelRegistry.find(hubProviderName(ready),hubModelId(ready));
-     if(model&&model.id!==event.model.id){selecting=true;try{await pi.setModel(model);}finally{selecting=false;}}
-    }
-   }
+   // Selecting a hub backend: release our local GPU backend, then start it remotely.
+   await startHub(hb,ctx);
    return;
   }
   const spec=SPECS.find(s=>s.key===`${event.model.provider}/${event.model.id}`);if(!spec)return;
@@ -399,13 +425,8 @@ export function createBackendExtension(pi:ExtensionAPI, hub=new Hub(), overrides
    if(hubTarget){
     if(action==='status'){tell(ctx,`${hubTarget.live?.up ? 'UP' : 'NOT READY'} :${hubTarget.port} hub/${hubTarget.alias} (${hubModelId(hubTarget)}, ctx ${hubTarget.model.contextWindow})`);return;}
     if(action==='stop'){await hub.stop(hubTarget,ctx);void updateLights(ctx);return;}
-    const ready=await hub.ensureReady(pi,hubTarget,ctx);
-    if(ready){
-     const model=ctx.modelRegistry.find(hubProviderName(ready),hubModelId(ready));
-     if(model){selecting=true;try{await pi.setModel(model);}finally{selecting=false;}}
-     tell(ctx,`Selected backend: hub/${ready.alias} :${ready.port}`);
-    }
-    void updateLights(ctx);return;
+    await startHub(hubTarget,ctx);
+    return;
    }
    const spec=target ? SPECS.find(s=>[s.alias,s.key,s.key.split('/')[1]].includes(target)) : current(ctx);
    if(!spec){tell(ctx,'Unknown backend. Use /backend list','warning');return;}
